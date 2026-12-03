@@ -446,6 +446,15 @@ def apply(b, edits):
                 except (KeyError, ValueError, TypeError, IndexError) as e:
                     raise SaveError('bad_request') from e
                 log += plog
+    if edits.get('trophyNear'):
+        import trophy_near
+        try:
+            b, tlog = trophy_near.apply(b, edits['trophyNear'])
+        except SaveError:
+            raise
+        except (KeyError, ValueError, TypeError, IndexError) as e:
+            raise SaveError('bad_request') from e
+        log += tlog
     return b, log
 
 
