@@ -17,7 +17,8 @@ RACE_COUNTER = ('numgoldmedals', 'racechallenges', ST)
 
 
 def save(course_medal, counters, race_medal=0, race_counter=0):
-    rows = []
+    # Owner indices 0 through 2 are reserved for game-wide and character totals.
+    rows = [('int32', 'numworkoutscompleted', 0, owner, 0) for owner in ('story000', 'charlucia', 'charjason')]
     for venue, rng, tier in A._courses():
         rows += [('u8', 'highestmedal', tier, rng, course_medal), ('bool', 'unlocked', tier, rng, course_medal > 0),
                  ('int32', 'timescompleted', tier, rng, 1 if course_medal else 0), ('int32', 'bestscore', tier, rng, 0)]

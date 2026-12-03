@@ -376,6 +376,7 @@ def _read_shootingranges(st):
     courses = [{'id': course_id(r, t), 'venue': v, 'range': r, 'rangeLabel': RANGE_LABELS.get(r[len(v):-len('range')]), 'tier': t,
                 'medal': st.value('highestmedal', t, r),
                 'medalName': _medal_name(st.value('highestmedal', t, r) or 0), 'unlocked': st.value('unlocked', t, r),
+                'rangeUnlocked': st.value('unlocked', 0, r), 'venueUnlocked': st.value('unlocked', 0, v),
                 'bestScore': st.value('bestscore', t, r)} for v, r, t in _courses()]
     medals = {(c['range'], c['tier']): c['medal'] or 0 for c in courses}
     rec = _medal_counts(medals)
@@ -385,6 +386,23 @@ def _read_shootingranges(st):
                 consistent=not mism, counterMismatches=mism[:20],
                 venues=[{'id': v, 'label': lab, 'medals': st.value(TOTAL_MEDALS, 0, v), 'rangesUnlocked': st.value('shootingrangecoursesunlocked', 0, v)}
                         for v, lab in VENUES])
+
+
+def _shootist_plan(line):
+    """Reserve the easiest course already open and still below gold."""
+    courses = line['items']
+    if (not line['consistent'] or not line['percentConsistent']
+            or any(c['medal'] not in range(GOLD + 1) or c['unlocked'] is None for c in courses)):
+        return {'status': 'inconsistent'}
+    if line['done'] >= line['of']:
+        return {'status': 'complete'}
+    venues = {v['id']: v['label'] for v in line['venues']}
+    candidates = [c for c in courses if c['medal'] < GOLD and c['unlocked'] and c['rangeUnlocked'] and c['venueUnlocked']]
+    if not candidates:
+        return {'status': 'locked'}
+    last = min(candidates, key=lambda c: (RANGE_TIERS.index(c['tier']), -c['medal'], c['id']))
+    return {'status': 'ready' if line['done'] < line['of'] - 1 else 'prepared',
+            'course': last['id'], 'range': last['rangeLabel'], 'venue': venues[last['venue']], 'tier': last['tier']}
 
 
 def _read_pool(st):
@@ -437,6 +455,8 @@ def read(b):
                           percent=pct, percentConsistent=None if cnt is None or pct is None else abs(fl.pct32(cnt, total) - pct) <= 2e-6,
                           confidence=conf, levels=['counter'] if key == 'bret' else list(LEVELS),
                           done_line=bool(pct is not None and pct >= 100.0)))
+    shooting = next(line for line in lines if line['key'] == 'shootingranges')
+    shooting['preparation'] = _shootist_plan(shooting)
     return {'feature': FEATURE, 'lines': lines, 'vc': _read_vc(s, st), 'overall': st.value(*checklist.OVERALL),
             'possible': [x['key'] for x in lines if not x['done_line']], 'risk': 'medium',
             'notes': ['Video games: the started flags and the games-played counter (verified in every save).',
@@ -733,12 +753,12 @@ WRITERS = {'videogames': _apply_videogames, 'races': _apply_races, 'racechalleng
 
 
 # ---------------------------------------------------------------------------------------------- mirrors
-def mirror_trackers(t, moved):
+def mirror_trackers(t, moved, *, excluded_sets=()):
     """Incomplete challenge trackers whose score points at a moved stat row and equals its old value get the new value.
     moved: {(base, qual, owner) hashes: (old, new)}. Returns (new text, log)."""
     edits, log = [], []
     for r in challenges._records(t):
-        if r['done']:
+        if r['done'] or r['set'] in excluded_sets:
             continue
         for a, z, key in challenges._scores(t, *r['param']):
             if key not in moved:
@@ -757,11 +777,11 @@ def mirror_trackers(t, moved):
     return t, log
 
 
-def finish(s, st, moved, log):
+def finish(s, st, moved, log, *, excluded_sets=()):
     """Recompute the overall figure, mirror trackers, write both sections; -> (bytes, log)."""
     checklist.refresh_overall(st)
     t = s.text(challenges.SEC)
-    t2, tlog = mirror_trackers(t, moved)
+    t2, tlog = mirror_trackers(t, moved, excluded_sets=excluded_sets)
     if t2 != t:
         s.set_text(challenges.SEC, t2)
     txt, slog = st.apply()
@@ -772,6 +792,37 @@ def finish(s, st, moved, log):
 
 
 # ---------------------------------------------------------------------------------------------- apply
+def prepare_shootist(b, choice):
+    """Raise the other courses to gold while preserving one already available course."""
+    if not isinstance(choice, dict) or set(choice) != {'course', 'current'}:
+        raise fl.FeatureError('bad_request')
+    s = fl.Save(b)
+    st = fl.Stats(s.text(fl.STATS))
+    line = _read_shootingranges(st)
+    counter = st.value('shootingrangegoldmedals')
+    total = len(COURSE_IDS)
+    pct = st.value(TP, 'shootingrangegoldmedals')
+    plan = _shootist_plan(dict(line, of=total, percentConsistent=counter is not None and pct is not None
+                               and abs(fl.pct32(counter, total) - pct) <= 2e-6))
+    if (plan['status'] != 'ready' or choice['course'] != plan['course'] or choice['current'] != counter
+            or st.value(*checklist.OVERALL) is None):
+        raise fl.FeatureError('shootist_unavailable')
+    last = plan['course']
+    pending = {c['id'] for c in line['items'] if c['medal'] < GOLD} - {last}
+    ed = Edit(st)
+    value, added = _apply_shootingranges(ed, 'full', pending)
+    if value != total - 1 or added != len(pending):
+        raise fl.FeatureError('shootist_unavailable')
+    updated, log = finish(s, st, ed.moved, [{'what': 'shootist', 'label': '🇦🇲 Shooting range gold medals',
+                                           'from': counter, 'to': value, 'remaining': last}],
+                          excluded_sets=(challenges.AWARD_SET,))
+    result = _read_shootingranges(fl.Stats(fl.Save(updated).text(fl.STATS)))
+    if result['done'] != value or not result['consistent'] or next(c for c in result['items'] if c['id'] == last) != next(
+            c for c in line['items'] if c['id'] == last):
+        raise fl.FeatureError('shootist_unavailable')
+    return updated, log
+
+
 def apply(b, choice=None):
     """choice: {'lines': 'all' | [line keys], 'level': 'full' | 'counter' | {line: level}, 'unverified_ok': False,
     'courses': [course ids] (optional)} -> (new bytes, log). 'full' on an inferred line, and bret at any level, need

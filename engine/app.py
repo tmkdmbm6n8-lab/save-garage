@@ -1893,6 +1893,13 @@ def job_patch(slot_file, edits):
     if slot['file'] == savedit.AUTOSAVE_FILE and len(data) > savedit.AUTOSAVE_MAX:
         # the Autosave goes back into a fixed 2 MiB chives.dat; past this it may not fit a re-pack without compression
         raise Fail('save_autosave_too_big', '%d bytes, at most %d' % (len(data), savedit.AUTOSAVE_MAX))
+    if (edits.get('completion') or {}).get('shootist'):
+        previous = (sess / 'edited' / slot['inner'] if STATE.get('localEdit')
+                    else sess / 'mod' / src.parent.name / slot['inner'])
+        backups = sess / 'trophy-preparation-backups'
+        backups.mkdir(exist_ok=True)
+        backup = Path(tempfile.mkdtemp(dir=backups)) / src.name
+        shutil.copyfile(previous if previous.is_file() else src, backup)
     if STATE.get('localEdit'):
         folder = sess / 'edited'
         folder.mkdir(exist_ok=True)

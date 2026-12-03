@@ -96,6 +96,8 @@
     // GarlicSaves kept sending back a damaged copy of every story save in the download (issue #11)
     decrypt_bad: 'None of the saves in this download could be read, even after asking GarlicSaves to decrypt them again. The saves on your PS5 are fine. Wait a few minutes, then download again.',
     pair_failed: 'Pairing failed or timed out. Start pairing again.',
+    save_shootist_unavailable: 'This save no longer has the shooting range progress required for this preparation.',
+    save_shootist_conflict: 'Undo the other shooting range, profile award or raw data edits before preparing this trophy.',
     save_layout_changed: 'The save layout is different from what this editor knows. Download again. If it still fails, the editor needs an update.',
     save_verify_failed: 'A value in the save didn’t match what was expected. Download again and redo the edit.',
     save_stale_item: 'Some values changed since this page loaded them. Reload the page and redo the edit.',
@@ -1545,7 +1547,7 @@
                            ...(consCount(d.missingAmmo) ? {missingAmmo: JSON.parse(JSON.stringify(d.missingAmmo))} : {}),
                            ...(ofCount(d.outfits) ? {outfits: ofEdit(d.outfits)} : {})});
   // the Completion parts the 100% checklist counts, one change each
-  const COMP_PARTS = ['compendium', 'discovery', 'challenges', 'gyms', 'activities', 'robberies', 'fencing', 'activities2', 'hoops', 'vehicles', 'collectibles', 'tasks', 'gangs'];
+  const COMP_PARTS = ['compendium', 'discovery', 'challenges', 'gyms', 'activities', 'robberies', 'fencing', 'activities2', 'hoops', 'vehicles', 'collectibles', 'tasks', 'gangs', 'shootist'];
   const partCount = c => COMP_PARTS.filter(k => c && c[k]).length;
   // the cheats pick (challenges.apply_cheats): {cheats: 'all' | [ids], story_flag: true}, or the older {trackers}, as
   // [unlocks cheats, sets the story flag]. On a save whose cheats are read, what it has already isn't a change (a pick
@@ -4028,6 +4030,32 @@
       <div class="fields">${rows}</div>${refused.length ? `<p class="note">Not possible yet, because the save doesn’t show which entries they are or how the game records them: <span data-no-i18n>${refused.join(', ')}</span>.</p>` : ''}</div>`;
   }
 
+  const SHOOTIST_LABEL = '🇦🇲 Shooting range gold medals';
+  const shootistLine = file => S.comp[file]?.activities2?.lines?.find(l => l.key === 'shootingranges');
+  const shootistConflict = d => d.completion.activities2?.lines?.includes('shootingranges')
+      || d.completion.awards || Object.keys(d.raw || {}).length;
+
+  function shootistOption(s, global = false) {
+    const d = draftOf(s.file), l = shootistLine(s.file), p = l?.preparation;
+    const picked = d.completion.shootist, conflict = shootistConflict(d);
+    const ready = p?.status === 'ready' && !conflict;
+    const info = p?.status === 'locked' ? 'Unlock and leave at least one course below gold in the game.'
+      : p?.status === 'complete' ? 'All courses already have gold.'
+      : !p || p.status === 'inconsistent' ? 'The shooting range data could not be verified.'
+      : conflict ? ERR.save_shootist_conflict : '';
+    const action = p?.course
+      ? `<span class="help">Earn gold on PS5</span><span class="help" data-no-i18n>${esc(p.venue)} · ${esc(p.range)} · ${esc(SR_TIER[p.tier])}</span>` : '';
+    const current = l?.counter != null ? `${l.counter}/${l.of}` : '—';
+    const after = ready ? `${l.of - 1}/${l.of}` : current;
+    const controls = picked ? '<button class="btn small" data-act="shootist-undo">Undo</button>'
+      : `<button class="btn small" data-act="shootist-add" ${ready ? '' : 'disabled'}>${global ? '🇦🇲 Prepare all trophies' : 'Prepare trophy'}</button>`;
+    return `<div class="field"><div class="name">${SHOOTIST_LABEL}
+      <span class="help">Current progress</span><span class="help" data-no-i18n>${current}</span>
+      <span class="help">Progress after preparation</span><span class="help" data-no-i18n>${after}</span>
+      ${action}${info ? `<span class="help">${esc(info)}</span>` : ''}</div>
+      <div class="inputs">${picked && !conflict ? '<span class="note">Save edits to apply it.</span>' : ''} ${controls}</div></div>`;
+  }
+
   // activities, hoops and the vehicle compendium
   function activityParts(s) {
     const C = S.comp[s.file], d = draftOf(s.file).completion;
@@ -4049,7 +4077,7 @@
         <div class="inputs">${chosen.has(l.key) ? `<span class="note">${l.key === 'shootingranges' && d.activities2.courses ? (d.activities2.courses.length === 1 ? '1 course will get gold.' : `${nf.format(d.activities2.courses.length)} courses will get gold.`) : 'Will be completed.'} Save edits to apply it.</span> <button class="btn small" data-act="act-line-undo" data-value="${l.key}">Undo</button>`
           : canRaise(l) ? `<button class="btn small" data-act="act-line" data-value="${l.key}">Raise to gold</button>`
           : `<button class="btn small" data-act="act-line" data-value="${l.key}" ${l.counter >= l.of ? 'disabled' : ''}>${l.counter >= l.of ? 'Done' : 'Complete'}</button>`}</div>
-        ${l.key === 'shootingranges' && (l.items || []).length ? rangeCourses(s, l) : ''}</div>${l.key === 'races' ? vcField : ''}`).join('')}</div></div>`;
+        ${l.key === 'shootingranges' && (l.items || []).length ? rangeCourses(s, l) : ''}</div>${l.key === 'shootingranges' ? shootistOption(s) : ''}${l.key === 'races' ? vcField : ''}`).join('')}</div></div>`;
     const h = C.hoops, ht = h.countyTotals || {};
     const hoopBox = `<div class="group"><div class="section-head"><h3>Basketball hoops</h3><p>The 100% checklist needs 90 of the game’s 100 hoops. Found ${h.found}, scored ${h.scored}. Every hoop is marked found and scored, with each county’s count (${Object.entries(ht).map(([k, v]) => `${esc(k)} ${v}`).join(', ')}, from the game’s own hoop numbers on public maps).</p></div>
       <div class="fields"><div class="field"><div class="name">Every hoop<span class="help">${h.scored} of ${h.total} scored.</span></div>
@@ -4572,7 +4600,9 @@
     }).join('');
     const notBlock = `<div class="section-head"><h2>Trophies you can’t set here</h2></div>${groups}`;
     return `<div class="section-head"><h2>Trophies</h2><p>Every GTA VI story trophy, and the save progress behind it.</p></div>
-      ${notice}${setBlock}${awardsBlock}${notBlock}`;
+      ${notice}<div class="group"><div class="section-head"><h2>Prepare trophies</h2>
+      <p>The Shootist is the only supported preparation.</p></div>
+      <div class="fields">${shootistOption(s, true)}</div></div>${setBlock}${awardsBlock}${notBlock}`;
   }
 
   // ---- after the edit view renders: load what it needs
@@ -5363,6 +5393,7 @@
       cp.robberies && {label: 'Robberies: ' + cp.robberies.lines.join(', '), value: '', newValue: 'fully hit'},
       cp.fencing && {label: 'Fencing: ' + cp.fencing.lines.join(', '), value: '', newValue: 'completed'},
       cp.activities2 && {label: 'Activities: ' + cp.activities2.lines.map(k => k === 'vc' ? "Hit 'n' Run VC" : k).join(', ') + (cp.activities2.courses ? ` (${cp.activities2.courses.length} shooting-range courses)` : ''), value: '', newValue: 'completed'},
+      cp.shootist && {label: T(SHOOTIST_LABEL), value: cp.shootist.current, newValue: 41},
       cp.hoops && {label: 'Basketball hoops: all', value: '', newValue: 'scored'},
       cp.vehicles && {label: cp.vehicles.count === 'all' ? 'Vehicle compendium: every vehicle' : 'Vehicle compendium: up to 200 base models', value: '', newValue: 'discovered'},
       cp.collectibles && {label: 'Collectibles: ' + cp.collectibles.categories.join(', '), value: '', newValue: 'found'},
@@ -5716,6 +5747,14 @@
     }
     if (a === 'pick-all') { pickEverything(S.slot, !!S.compExp[S.slot]); return; }
     if (a === 'pick-none') { clearPicks(S.slot); return; }
+    if (a === 'shootist-add' || a === 'shootist-undo') {
+      const file = S.slot, d = draftOf(file), l = shootistLine(file);
+      if (a === 'shootist-undo') delete d.completion.shootist;
+      else if (l?.preparation?.status === 'ready' && !shootistConflict(d))
+        d.completion.shootist = {course: l.preparation.course, current: l.counter};
+      S.mainKey = ''; renderMain(); renderPending(); renderCounts();
+      return;
+    }
     if (a === 'trophy-set') {
       const file = S.slot, t = (S.trophies[file]?.trophies || []).find(x => x.id === b.dataset.id);
       if (t) setTrophy(file, t, !trophyPicked(file, t));

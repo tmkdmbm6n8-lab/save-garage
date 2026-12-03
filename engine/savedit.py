@@ -412,6 +412,12 @@ def apply(b, edits):
                  (activities2.apply, comp.get('activities2')), (hoops.apply, comp.get('hoops')), (vehicles_compendium.apply, comp.get('vehicles')),
                  (collectibles.apply, comp.get('collectibles')), (tasks.apply, comp.get('tasks')), (gangs.apply, comp.get('gangs')),
                  (socialposts.apply, comp.get('missedEvents'))]
+        if comp.get('shootist'):
+            activity = comp.get('activities2') or {}
+            if (comp.get('awards') or edits.get('raw') or (activity and (not isinstance(activity, dict)
+                    or activity.get('lines', 'all') == 'all' or 'shootingranges' in (activity.get('lines') or ())))):
+                raise SaveError('shootist_conflict')
+            steps.append((activities2.prepare_shootist, comp['shootist']))
         if comp.get('stuntDiscovery'):         # the stunt categories in the map's Discovery section follow the stunts
             steps.append((discovery.apply, {'categories': [STUNT_DISCOVERY[i] for g in comp['stuntDiscovery'] for i in STUNT_DISCOVERY_IDS.get(g, ())],
                                             'allow_stunt': True}))
@@ -741,7 +747,7 @@ STUNT_GROUPS = (
 )
 STUNTS_FOR_100 = 300            # the 100% checklist asks for any 300 of the game's 397 stunts
 COMPLETION_PARTS = ('compendium', 'discovery', 'challenges', 'gyms', 'activities', 'robberies', 'fencing', 'activities2', 'hoops', 'vehicles', 'collectibles',
-                    'tasks', 'gangs')       # tasks and gangs: counter-only experiments (tasks.apply, gangs.apply)
+                    'tasks', 'gangs', 'shootist')       # tasks and gangs: counter-only experiments
 # Every key a Completion edit may hold. No 100% line counts the cheats (their trackers, unlock states or the story
 # marker), so 'cheats' alone doesn't make the 100% figure be worked out again (COMPLETION_PARTS and the stunts do).
 # 'missedEvents' (socialposts.py) is the same: a social-media post flag changes no 100% line, so it is a Completion key
