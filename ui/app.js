@@ -1357,7 +1357,7 @@
   // the figure after the edits picked so far, once the app has worked it out
   function afterOf(s) {
     const P = S.preview[s.file], d = S.drafts[s.file];
-    if (!P?.data?.ok || P.busy || !d || (!Object.keys(checklistPicks(d.completion)).length && !Object.keys(d.stats || {}).length && !gunCount(d.guns) && !wdCount(d.items) && !gaCount(d.garage))) return null;
+    if (!P?.data?.ok || P.busy || !d || (!Object.keys(checklistPicks(d.completion)).length && !Object.keys(d.stats || {}).length && !gunCount(d.guns) && !wdCount(d.items) && !gaCount(d.garage) && !(d.trophyNear?.length))) return null;
     return P.data.overall.computed;
   }
 
@@ -1493,7 +1493,7 @@
   // ---- drafts: what the user wants each save to look like, always relative to the original save
   function seedDraft(s) {
     if (S.drafts[s.file]) return;
-    const d = {money: {}, ammo: {}, stats: {}, world: {}, raw: {}, completion: {}, guns: {}, items: {}, removeItems: {}, consumables: {}, missingAmmo: {}, outfits: {}, stacksOn: {}, repairOn: {}};
+    const d = {money: {}, ammo: {}, stats: {}, world: {}, raw: {}, completion: {}, guns: {}, items: {}, removeItems: {}, consumables: {}, missingAmmo: {}, outfits: {}, stacksOn: {}, repairOn: {}, trophyNear: []};
     const a = s.applied || {};
     for (const p of a.items?.add || []) d.items[wdKey(p.owner, p.item, p.gun)] = p;
     for (const p of a.removeItems?.remove || []) d.removeItems[`${p.owner}:${p.item}`] = p;
@@ -1512,6 +1512,7 @@
     }
     for (const c of a.ammo || []) d.ammo[`${c.inv}:${c.idx}`] = c;
     for (const c of a.stats || []) d.stats[`${c.group}:${c.row}`] = c;
+    d.trophyNear = [...(a.trophyNear || [])];
     S.drafts[s.file] = d;
   }
 
@@ -1521,7 +1522,7 @@
   }
 
   const rawKey = (sec, path) => sec + ':' + JSON.stringify(path);
-  const draftOf = file => S.drafts[file] || (S.drafts[file] = {money: {}, ammo: {}, stats: {}, world: {}, raw: {}, completion: {}, guns: {}, items: {}, removeItems: {}, consumables: {}, missingAmmo: {}, outfits: {}, stacksOn: {}, repairOn: {}});
+  const draftOf = file => S.drafts[file] || (S.drafts[file] = {money: {}, ammo: {}, stats: {}, world: {}, raw: {}, completion: {}, guns: {}, items: {}, removeItems: {}, consumables: {}, missingAmmo: {}, outfits: {}, stacksOn: {}, repairOn: {}, trophyNear: []});
   // the bank's experimental extra stacks, ticked for this bank field ("inv:idx"); its changes then carry stacks: true
   const stacksOn = (file, key) => !!draftOf(file).stacksOn?.[key];
   // the BuckMe limit fix for this bank field: its change carries repair: true, and stays a change at the same amount
@@ -1543,7 +1544,8 @@
                            ...(gaCount(d.garage) ? {garage: gaEdit(d.garage)} : {}),
                            ...(consCount(d.consumables) ? {consumables: JSON.parse(JSON.stringify(d.consumables))} : {}),
                            ...(consCount(d.missingAmmo) ? {missingAmmo: JSON.parse(JSON.stringify(d.missingAmmo))} : {}),
-                           ...(ofCount(d.outfits) ? {outfits: ofEdit(d.outfits)} : {})});
+                           ...(ofCount(d.outfits) ? {outfits: ofEdit(d.outfits)} : {}),
+                           ...(d.trophyNear?.length ? {trophyNear: [...d.trophyNear]} : {})});
   // the Completion parts the 100% checklist counts, one change each
   const COMP_PARTS = ['compendium', 'discovery', 'challenges', 'gyms', 'activities', 'robberies', 'fencing', 'activities2', 'hoops', 'vehicles', 'collectibles', 'tasks', 'gangs'];
   const partCount = c => COMP_PARTS.filter(k => c && c[k]).length;
@@ -1578,7 +1580,7 @@
   const gunCount = g => ['lucia', 'jason'].reduce((n, w) => n + gunPicksOf(g, w).length, 0) + armoryCount(g);
   const editCount = (d, file) => Object.keys(d.money).length + Object.keys(d.ammo).length + Object.keys(d.stats).length + worldCount(d.world)
                          + Object.keys(d.raw || {}).length + compCount(d.completion, file) + gunCount(d.guns) + wdCount(d.items) + rmCount(d.removeItems) + gaCount(d.garage)
-                         + consCount(d.consumables) + consCount(d.missingAmmo) + ofCount(d.outfits);
+                         + consCount(d.consumables) + consCount(d.missingAmmo) + ofCount(d.outfits) + (d.trophyNear?.length || 0);
   const stable = v => v && typeof v === 'object' && !Array.isArray(v) ? `{${Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',')}}` : JSON.stringify(v);
   const worldKey = w => stable(w || {});
   const mapListKey = m => Object.fromEntries(Object.entries(m || {}).filter(([, v]) => Array.isArray(v) && v.length).map(([k, v]) => [k, [...v].sort()]));
@@ -1592,7 +1594,7 @@
   const itemsKey = it => (it?.add || []).map(p => wdKey(p.owner, p.item, p.gun)).sort().join(',');
   const norm = e => JSON.stringify(['money', 'ammo', 'stats'].map(k => (e?.[k] || []).map(c => [c.inv, c.idx, c.group, c.row, c.newValue]).sort())) + worldKey(e?.world)
     + JSON.stringify((e?.raw || []).map(c => [rawKey(c.section, c.path), c.newValue]).sort()) + worldKey(e?.completion) + gunsKey(e?.guns) + '|' + itemsKey(e?.items) + '|' + gaSig(e?.garage)
-    + '|' + gunsKey(e?.consumables) + '|' + gunsKey(e?.missingAmmo) + '|' + ofKey(e?.outfits);          // consumables' and missing ammo's picks have the guns' shape {who: [ids]}; outfits add {who: {add, clear}}
+    + '|' + gunsKey(e?.consumables) + '|' + gunsKey(e?.missingAmmo) + '|' + ofKey(e?.outfits) + '|' + JSON.stringify([...(e?.trophyNear || [])].sort());          // consumables' and missing ammo's picks have the guns' shape {who: [ids]}; outfits add {who: {add, clear}}
   const dirty = s => norm(draftList(draftOf(s.file))) !== norm(s.applied);
 
   // a numeric input cell. kind: money|ammo|stat; init = value shown in the field
@@ -3769,13 +3771,13 @@
   function schedulePreview(file) {
     const P = S.preview[file] || (S.preview[file] = {});
     const d = draftOf(file);
-    const body = {file, stats: Object.values(d.stats), completion: checklistPicks(d.completion), guns: d.guns || {}, items: wdCount(d.items) ? {add: Object.values(d.items)} : {},
+    const body = {file, trophyNear: d.trophyNear || [], stats: Object.values(d.stats), completion: checklistPicks(d.completion), guns: d.guns || {}, items: wdCount(d.items) ? {add: Object.values(d.items)} : {},
                   garage: gaEdit(d.garage || {}) || {}};
     const sig = JSON.stringify(body);
     if (sig === P.want) return;
     P.want = sig;
     clearTimeout(P.t);
-    if (!Object.keys(body.completion).length && !Object.keys(d.stats).length && !gunCount(d.guns) && !wdCount(d.items) && !gaCount(d.garage)) { P.data = null; P.sig = sig; P.busy = false; return; }
+    if (!Object.keys(body.completion).length && !Object.keys(d.stats).length && !gunCount(d.guns) && !wdCount(d.items) && !gaCount(d.garage) && !(d.trophyNear?.length)) { P.data = null; P.sig = sig; P.busy = false; return; }
     P.busy = true;
     P.t = setTimeout(async () => {
       let data;
@@ -4531,11 +4533,17 @@
     const file = s.file, settable = t.settable, picked = settable && trophyPicked(file, t);
     const done = settable && t.state === 'done' && !picked, ready = settable && trophyReady(file, t);
     const pctNow = trophyPct(t.detail), pctAfter = picked ? 100 : pctNow;
+    const nearPicked = (draftOf(file).trophyNear || []).includes(t.id);
+    const nearTarget = t.detail && Number.isInteger(t.detail.of) ? t.detail.of - 1 : null;
+    const nearAvailable = settable && t.state !== 'done' && !picked && nearTarget !== null &&
+       t.detail.value != null && t.detail.value < nearTarget;
     let act = '';
     if (settable && done) act = '';                                   // the "In this save" column already shows Done
     else if (settable && picked) act = `<span class="note">Marked done. Save edits to apply it.</span> <button class="btn small" data-act="trophy-set" data-id="${esc(t.id)}">Undo</button>`;
     else if (settable && !ready) act = '<span class="why">This part of the save can’t be read yet.</span>';
     else if (settable) act = `<button class="btn small pick" data-act="trophy-set" data-id="${esc(t.id)}">Set done</button><small class="${t.tested === false ? 'untested' : 'tested'}">${t.tested === false ? 'Not tested on a PS5 yet' : 'Tested on PS5'}</small>`;
+    if (nearPicked) act += ' <button class="btn small" data-act="trophy-one" data-id="' + esc(t.id) + '">Undo one left</button>';
+    else if (nearAvailable) act += ' <button class="btn small pick" data-act="trophy-one" data-id="' + esc(t.id) + '">One left</button>';
     const prog = settable && !done ? trophyProg(t.detail) : '';
     return `<tr class="${picked ? 'picked' : ''}${done ? ' full' : ''}">
         <td class="key"><span data-no-i18n>${esc(t.name)}</span> ${gradeBadge(t.grade)}<small data-no-i18n>${esc(t.req)}</small>${settable
@@ -4548,6 +4556,8 @@
     const data = S.trophies[s.file], list = data.trophies || [];
     const settable = list.filter(t => t.settable);
     const canSet = settable.filter(t => t.state !== 'done' && trophyReady(s.file, t) && !trophyPicked(s.file, t)).length;
+    const canNear = settable.filter(t => t.state !== 'done' && !trophyPicked(s.file, t) &&
+         t.detail?.value != null && Number.isInteger(t.detail.of) && t.detail.value < t.detail.of - 1).length;
     const notice = `<div class="facts">
         <div class="fact maybe"><svg class="mark" aria-hidden="true"><use href="#i-sign-caution"/></svg><div><h3>Set the save progress, not the trophy</h3><p>Each trophy below shows the progress in your save that counts toward it, and lets you set that progress to its done state. Nobody has tested this on GTA VI yet, and the game may only award a trophy at the moment the real thing happens.</p></div></div>
         <div class="fact no"><svg class="mark" aria-hidden="true"><use href="#i-sign-danger"/></svg><div><h3>Trophies can’t be edited directly</h3><p>The PS5 keeps trophies outside the game save and syncs them to PSN. No public tool can write them on system software 14.23, and any “no jailbreak trophy unlocker” is a scam or malware.</p></div></div>
@@ -4555,7 +4565,8 @@
       </div>`;
     const setBlock = `<div class="group"><div class="section-head"><h2>Trophies you can set here</h2>
         ${canSet > 1 ? '<button class="btn small" data-act="trophy-set-all">Set all that can be done</button>' : ''}
-        <p>Setting one puts its progress to the game’s own total in your save, then the game decides the trophy when you next play.</p></div>
+        ${canNear ? '<button class="btn small pick" data-act="trophy-one-all">Leave one objective per trophy (experimental)</button>' : ''}
+        <p>Set done writes full progress. One left sets eligible counters to one short of the trophy's threshold. Some goals have additional hidden conditions, so the trophy may pop early or not at all. Never edit trophies in PSN.</p></div>
         <table class="raw ck"><thead><tr><th>Trophy</th><th class="num">In this save</th><th><span class="vh">Set done</span></th></tr></thead>
           <tbody>${settable.map(t => trophyRow(s, t)).join('')}</tbody></table></div>`;
     const A = data.awards, picked = !!draftOf(s.file).completion.awards;
@@ -5722,6 +5733,29 @@
       return;
     }
     if (a === 'trophy-set-all') { setAllTrophies(S.slot); return; }
+    if (a === 'trophy-one') {
+      const file = S.slot, t = (S.trophies[file]?.trophies || []).find(x => x.id === b.dataset.id);
+      if (!t || !t.settable || !t.detail || !Number.isInteger(t.detail.of)) return;
+      const d = draftOf(file), cur = new Set(d.trophyNear || []);
+      if (cur.has(t.id)) cur.delete(t.id);
+      else if (t.state !== 'done' && t.detail.value < t.detail.of - 1) {
+        if (trophyPicked(file, t)) setTrophy(file, t, false);
+        cur.add(t.id);
+      }
+      d.trophyNear = [...cur]; S.mainKey = ''; renderMain(); renderPending(); renderCounts();
+      return;
+    }
+    if (a === 'trophy-one-all') {
+      const file = S.slot, d = draftOf(file), cur = new Set(d.trophyNear || []);
+      for (const t of S.trophies[file]?.trophies || []) {
+        if (!t.settable || t.state === 'done' || trophyPicked(file, t) || !t.detail ||
+            !Number.isInteger(t.detail.of) || t.detail.value == null ||
+            t.detail.value >= t.detail.of - 1) continue;
+        cur.add(t.id);
+      }
+      d.trophyNear = [...cur]; S.mainKey = ''; renderMain(); renderPending(); renderCounts();
+      return;
+    }
     if (a === 'coll-add' || a === 'coll-undo') {
       const s = slotOf(S.slot), d = draftOf(s.file).completion, v = b.dataset.value;
       const cur = new Set(d.collectibles?.categories || []);
@@ -6083,7 +6117,7 @@
     if (a === 'save') {
       const s = slotOf(S.slot);
       const d = draftList(draftOf(s.file));
-      const none = !d.money.length && !d.ammo.length && !d.stats.length && !Object.keys(d.world).length && !d.raw.length && !compCount(d.completion, s.file) && !gunCount(d.guns) && !d.items?.add?.length && !d.garage && !d.consumables && !d.missingAmmo && !d.outfits;
+      const none = !d.money.length && !d.ammo.length && !d.stats.length && !Object.keys(d.world).length && !d.raw.length && !compCount(d.completion, s.file) && !gunCount(d.guns) && !d.items?.add?.length && !d.garage && !d.consumables && !d.missingAmmo && !d.outfits && !d.trophyNear?.length;
       if (none && !s.modified) return;
       if (none) {
         // this save's original only: the other saves keep their edits, saved or not
