@@ -1129,6 +1129,8 @@ def completion_preview(slot, body):
     for part in ('guns', 'items', 'garage'):
         if body.get(part):
             edits[part] = body[part]
+    if body.get('trophyNear'):
+        edits['trophyNear'] = body['trophyNear']
     b = slot_bytes(slot)
     try:
         nb, _ = savedit.apply(b, edits)
@@ -1853,6 +1855,11 @@ def patch_edits(body):
         if not isinstance(body['world'], dict):
             raise ValueError('world must be an object')
         edits['world'] = {k: body['world'][k] for k in WORLD_KEYS if body['world'].get(k) is not None}
+    if body.get('trophyNear'):
+        near = body['trophyNear']
+        if not isinstance(near, list) or not all(isinstance(t, str) for t in near):
+            raise ValueError('trophyNear must be a list of trophy ids')
+        edits['trophyNear'] = near
     return edits
 
 
