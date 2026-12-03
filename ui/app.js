@@ -4617,6 +4617,31 @@
         <td class="act">${act}</td></tr>`;
   }
 
+  function unavailablePreparations(s) {
+    const data = S.comp[s.file];
+    const activity = key => data?.activities2?.lines?.find(line => line.key === key);
+    const rows = [
+      ['🇦🇲 Optional missions', data?.tasks?.checklist?.value, 100,
+        'Strangers & Freaks requires eight stranger mission strands. Their scenario states cannot be prepared safely.'],
+      ['🇦🇲 Animal species studied', data?.compendium?.counters?.animals?.studied, 100,
+        'Fair Game requires a unique hunt for Bret. Studying species does not advance this trophy.'],
+      ['🇦🇲 Meditation spots', data?.activities?.meditation?.done, 18,
+        'Positive Mental Attitude requires all meditation spots. The save records cannot yet be matched to the spot you need to leave playable.'],
+      ['🇦🇲 Gang operations', data?.gangs?.checklist?.value, 39,
+        'Pest Control requires an operation for each gang. The operation records and loot states needed for a safe edit are incomplete.'],
+      ['🇦🇲 Bret’s Target Decks', activity('bret')?.counter, 15,
+        'Fair Game requires a unique hunt for Bret. Individual deck and hunt states have not been identified in the save.'],
+      ['🇦🇲 Top Fun drone races', activity('drones')?.counter, 42,
+        'Top Fun requires a win at each of 14 venues. The save records that register a win and unlock the next route are still unidentified.'],
+    ];
+    return `<div class="group"><div class="section-head"><h2>Unavailable trophy preparations</h2>
+      <p>These are read-only activity counters. They may measure a different goal from the trophy.</p></div>
+      <div class="fields">${rows.map(([label, count, total, reason]) => `<div class="field"><div class="name">${esc(label)}
+        <span class="help">Activity progress in this save</span>
+        <span class="help" data-no-i18n>${Number.isInteger(count) ? `${nf.format(count)}/${nf.format(total)}` : '—'}</span>
+        <span class="help">${esc(reason)}</span></div></div>`).join('')}</div></div>`;
+  }
+
   function panelTrophies(s) {
     const data = S.trophies[s.file], list = data.trophies || [];
     const settable = list.filter(t => t.settable);
@@ -4649,7 +4674,7 @@
       <button class="btn small" data-act="preparation-all" ${Object.keys(PREPARATIONS).some(key => canPrepare(s.file, key))
         || (shootistLine(s.file)?.preparation?.status === 'ready' && !shootistConflict(draftOf(s.file))) ? '' : 'disabled'}>🇦🇲 Prepare all trophies</button>
       <p>Prepare every trophy with a verified action available in this save.</p></div>
-      <div class="fields">${shootistOption(s)}${Object.keys(PREPARATIONS).map(key => preparationOption(s, key)).join('')}</div></div>${setBlock}${awardsBlock}${notBlock}`;
+      <div class="fields">${shootistOption(s)}${Object.keys(PREPARATIONS).map(key => preparationOption(s, key)).join('')}</div></div>${unavailablePreparations(s)}${setBlock}${awardsBlock}${notBlock}`;
   }
 
   // ---- after the edit view renders: load what it needs
