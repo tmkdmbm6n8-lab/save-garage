@@ -1108,12 +1108,14 @@ def completion_readers(b, parts=None):
     the results go into, it checks each line against the other parts' items (itemsAgree) without reading them again."""
     import compendium, discovery, challenges, gyms, activities, checklist, tasks, gangs, robberies, fencing, activities2, hoops, vehicles_compendium, socialposts
     import collectibles2 as collectibles
+    import prepare_trophies
     return [('stunts', lambda: savedit.stunts(savedit.section(b, money.SEC_STAT))), ('compendium', lambda: compendium.read(b)),
             ('discovery', lambda: discovery.read(b)), ('challenges', lambda: challenges.read(b)), ('gyms', lambda: gyms.read(b)),
             ('activities', lambda: activities.read(b)), ('tasks', lambda: tasks.read(b)),
             ('gangs', lambda: gangs.read(b)), ('robberies', lambda: robberies.read(b)), ('fencing', lambda: fencing.read(b)),
             ('activities2', lambda: activities2.read(b)), ('hoops', lambda: hoops.read(b)), ('vehicles', lambda: vehicles_compendium.read(b)),
             ('collectibles', lambda: collectibles.read(b)), ('missedEvents', lambda: socialposts.read(b)), ('cheats', lambda: challenges.read_cheats(b)),
+            ('trophyPreparation', lambda: prepare_trophies.read(b)),
             ('checklist', lambda: checklist.read(b, parts=parts))]
 
 
@@ -1893,7 +1895,8 @@ def job_patch(slot_file, edits):
     if slot['file'] == savedit.AUTOSAVE_FILE and len(data) > savedit.AUTOSAVE_MAX:
         # the Autosave goes back into a fixed 2 MiB chives.dat; past this it may not fit a re-pack without compression
         raise Fail('save_autosave_too_big', '%d bytes, at most %d' % (len(data), savedit.AUTOSAVE_MAX))
-    if (edits.get('completion') or {}).get('shootist'):
+    completion = edits.get('completion') or {}
+    if completion.get('shootist') or completion.get('trophyPreparation'):
         previous = (sess / 'edited' / slot['inner'] if STATE.get('localEdit')
                     else sess / 'mod' / src.parent.name / slot['inner'])
         backups = sess / 'trophy-preparation-backups'

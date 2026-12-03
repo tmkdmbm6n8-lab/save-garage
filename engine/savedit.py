@@ -421,6 +421,17 @@ def apply(b, edits):
         if comp.get('stuntDiscovery'):         # the stunt categories in the map's Discovery section follow the stunts
             steps.append((discovery.apply, {'categories': [STUNT_DISCOVERY[i] for g in comp['stuntDiscovery'] for i in STUNT_DISCOVERY_IDS.get(g, ())],
                                             'allow_stunt': True}))
+        if comp.get('trophyPreparation'):
+            import prepare_trophies
+            choices = comp['trophyPreparation']
+            if not isinstance(choices, dict):
+                raise SaveError('bad_request')
+            conflicts = {'oneLastThing': ('challenges',), 'whipItGood': ('vehicles',),
+                         'maximumWithdrawal': ('robberies', 'tasks'), 'cunningStunts': ('stuntDiscovery',)}
+            if (comp.get('awards') or edits.get('raw')
+                    or any(comp.get(part) for key in choices for part in conflicts.get(key, ()))):
+                raise SaveError('trophy_preparation_conflict')
+            steps.append((prepare_trophies.apply, choices))
         for fn, choice in steps:
             if choice:
                 try:
@@ -747,7 +758,7 @@ STUNT_GROUPS = (
 )
 STUNTS_FOR_100 = 300            # the 100% checklist asks for any 300 of the game's 397 stunts
 COMPLETION_PARTS = ('compendium', 'discovery', 'challenges', 'gyms', 'activities', 'robberies', 'fencing', 'activities2', 'hoops', 'vehicles', 'collectibles',
-                    'tasks', 'gangs', 'shootist')       # tasks and gangs: counter-only experiments
+                    'tasks', 'gangs', 'shootist', 'trophyPreparation')       # tasks and gangs: counter-only experiments
 # Every key a Completion edit may hold. No 100% line counts the cheats (their trackers, unlock states or the story
 # marker), so 'cheats' alone doesn't make the 100% figure be worked out again (COMPLETION_PARTS and the stunts do).
 # 'missedEvents' (socialposts.py) is the same: a social-media post flag changes no 100% line, so it is a Completion key

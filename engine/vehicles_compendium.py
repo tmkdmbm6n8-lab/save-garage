@@ -266,7 +266,7 @@ def read(b):
                       'The models show as discovered but never driven. The game lists the standout vehicles (unique presets) too: 60 of them are in the reference save and are not added.']}
 
 
-def apply(b, choice=None):
+def apply(b, choice=None, *, preserve_awards=False):
     """choice: {'count': 'min' | 'all' | int, 'models': [model names] (optional filter), 'held': bool (also the models
     held back: their keys are in the reference save; the Ultimate Edition and pack vehicles), 'flag': 1 | 3} -> (new bytes, log).
     'all' adds every offered model, the extra pages' models and the Police Lowline."""
@@ -338,7 +338,7 @@ def apply(b, choice=None):
                 'pages': {cat: k for (cat, _), k in counted.items()}})
     import activities2
     ct = s.text(challenges.SEC)
-    ct2, tlog = activities2.mirror_trackers(ct, moved)
+    ct2, tlog = activities2.mirror_trackers(ct, moved, excluded_sets=(challenges.AWARD_SET,) if preserve_awards else ())
     if ct2 != ct:
         s.set_text(challenges.SEC, ct2)
     txt, slog = st.apply()

@@ -96,6 +96,8 @@
     // GarlicSaves kept sending back a damaged copy of every story save in the download (issue #11)
     decrypt_bad: 'None of the saves in this download could be read, even after asking GarlicSaves to decrypt them again. The saves on your PS5 are fine. Wait a few minutes, then download again.',
     pair_failed: 'Pairing failed or timed out. Start pairing again.',
+    save_trophy_preparation_unavailable: 'This save no longer has the progress required for this preparation.',
+    save_trophy_preparation_conflict: 'Undo the overlapping save edits before preparing this trophy.',
     save_shootist_unavailable: 'This save no longer has the shooting range progress required for this preparation.',
     save_shootist_conflict: 'Undo the other shooting range, profile award or raw data edits before preparing this trophy.',
     save_layout_changed: 'The save layout is different from what this editor knows. Download again. If it still fails, the editor needs an update.',
@@ -1548,7 +1550,7 @@
                            ...(ofCount(d.outfits) ? {outfits: ofEdit(d.outfits)} : {})});
   // the Completion parts the 100% checklist counts, one change each
   const COMP_PARTS = ['compendium', 'discovery', 'challenges', 'gyms', 'activities', 'robberies', 'fencing', 'activities2', 'hoops', 'vehicles', 'collectibles', 'tasks', 'gangs', 'shootist'];
-  const partCount = c => COMP_PARTS.filter(k => c && c[k]).length;
+  const partCount = c => COMP_PARTS.filter(k => c && c[k]).length + Object.keys(c?.trophyPreparation || {}).length;
   // the cheats pick (challenges.apply_cheats): {cheats: 'all' | [ids], story_flag: true}, or the older {trackers}, as
   // [unlocks cheats, sets the story flag]. On a save whose cheats are read, what it has already isn't a change (a pick
   // copied from another save can hold that)
@@ -3872,7 +3874,7 @@
     const left = c.groups.filter(g => g.done < g.count && !sel.has(g.id)).length;
     return `<div class="group"><div class="section-head"><h3>Stunts</h3>${left > 1 ? '<button class="btn small" data-act="stunts" data-group="all">Mark every stunt done</button>' : ''}
         <p>The 100% checklist needs any ${nf.format(c.for100)} of the game’s 397 stunts. Unique stunts done in this save: ${c.uniqueTotal == null ? 'unknown' : nf.format(c.uniqueTotal)}. Under-the-bridge flights and knife flights can’t be told apart in the save, so they’re marked together.</p></div>
-        <div class="fields">${c.groups.map(row).join('')}</div></div>`;
+        <div class="fields">${c.groups.map(row).join('')}${preparationOption(s, 'cunningStunts')}</div></div>`;
   }
 
   // ---- missed events (engine/socialposts.py, experimental): re-offer a time-limited side activity that can no longer
@@ -3994,7 +3996,7 @@
     const chal = !C.challenges ? '' : `<div class="group"><div class="section-head"><h3>Challenges</h3>${cats.some(x => x.done < x.of && !chosen.has(x.key)) ? '<button class="btn small" data-act="comp-add" data-feature="challenges" data-value="all">Complete every challenge</button>' : ''}
         <p>The 100% checklist needs 70 of the game’s 80 challenges. Completed in this save: ${nf.format(C.challenges?.done ?? 0)}. Completing one sets it done and moves its counters; rewards the game hands out itself, such as vehicles, may not unlock.</p></div>
       <div class="fields">${cats.map(x => `<div class="field"><div class="name">${esc(x.label)}<span class="help">${x.done} of ${x.of} completed.</span></div>
-        <div class="inputs">${chosen.has(x.key) ? pending('challenges:' + x.key, 'Will be completed.') : `<button class="btn small" data-act="comp-add" data-feature="challenges" data-value="${x.key}" ${x.done >= x.of ? 'disabled' : ''}>${x.done >= x.of ? 'All done' : 'Complete'}</button>`}</div></div>`).join('')}</div></div>`;
+        <div class="inputs">${chosen.has(x.key) ? pending('challenges:' + x.key, 'Will be completed.') : `<button class="btn small" data-act="comp-add" data-feature="challenges" data-value="${x.key}" ${x.done >= x.of ? 'disabled' : ''}>${x.done >= x.of ? 'All done' : 'Complete'}</button>`}</div></div>`).join('')}${preparationOption(s, 'oneLastThing')}</div></div>`;
     // gym memberships
     const gyms = C.gyms?.gyms || [];
     const owned = gyms.filter(g => g.owned).length;
@@ -4035,7 +4037,7 @@
   const shootistConflict = d => d.completion.activities2?.lines?.includes('shootingranges')
       || d.completion.awards || Object.keys(d.raw || {}).length;
 
-  function shootistOption(s, global = false) {
+  function shootistOption(s) {
     const d = draftOf(s.file), l = shootistLine(s.file), p = l?.preparation;
     const picked = d.completion.shootist, conflict = shootistConflict(d);
     const ready = p?.status === 'ready' && !conflict;
@@ -4048,12 +4050,55 @@
     const current = l?.counter != null ? `${l.counter}/${l.of}` : '—';
     const after = ready ? `${l.of - 1}/${l.of}` : current;
     const controls = picked ? '<button class="btn small" data-act="shootist-undo">Undo</button>'
-      : `<button class="btn small" data-act="shootist-add" ${ready ? '' : 'disabled'}>${global ? '🇦🇲 Prepare all trophies' : 'Prepare trophy'}</button>`;
+      : `<button class="btn small" data-act="shootist-add" ${ready ? '' : 'disabled'}>Prepare trophy</button>`;
     return `<div class="field"><div class="name">${SHOOTIST_LABEL}
       <span class="help">Current progress</span><span class="help" data-no-i18n>${current}</span>
       <span class="help">Progress after preparation</span><span class="help" data-no-i18n>${after}</span>
       ${action}${info ? `<span class="help">${esc(info)}</span>` : ''}</div>
       <div class="inputs">${picked && !conflict ? '<span class="note">Save edits to apply it.</span>' : ''} ${controls}</div></div>`;
+  }
+
+  const PREPARATIONS = {
+    oneLastThing: {label: '🇦🇲 Challenges', action: 'Complete this challenge on PS5', conflicts: ['challenges']},
+    whipItGood: {label: '🇦🇲 Vehicle models discovered', action: 'Scan this vehicle with WAiNK on PS5', conflicts: ['vehicles']},
+    maximumWithdrawal: {label: '🇦🇲 Bank vault robberies', action: 'Rob this vault and escape on PS5', conflicts: ['robberies', 'tasks']},
+    cunningStunts: {label: '🇦🇲 Stunts', action: 'Complete an unfinished discovered stunt of this type on PS5', conflicts: ['stuntDiscovery']},
+  };
+  const trophyPlan = (file, key) => S.comp[file]?.trophyPreparation?.[key];
+  const preparationConflict = (d, key) => d.completion.awards || Object.keys(d.raw || {}).length
+    || PREPARATIONS[key].conflicts.some(part => d.completion[part]);
+  const canPrepare = (file, key) => trophyPlan(file, key)?.status === 'ready'
+    && !preparationConflict(draftOf(file), key);
+  function stagePreparation(file, key) {
+    if (!canPrepare(file, key)) return;
+    const d = draftOf(file), plan = trophyPlan(file, key);
+    (d.completion.trophyPreparation ||= {})[key] = {last: plan.last.id, current: plan.current};
+  }
+  function stageShootist(file) {
+    const d = draftOf(file), line = shootistLine(file);
+    if (line?.preparation?.status === 'ready' && !shootistConflict(d))
+      d.completion.shootist = {course: line.preparation.course, current: line.counter};
+  }
+  function preparationOption(s, key) {
+    const d = draftOf(s.file), p = trophyPlan(s.file, key), meta = PREPARATIONS[key];
+    const picked = d.completion.trophyPreparation?.[key], ready = canPrepare(s.file, key);
+    const info = preparationConflict(d, key) ? ERR.save_trophy_preparation_conflict
+      : p?.status === 'locked' ? 'Finish That’s Where The Money Is… in Chapter 4 to unlock bank vault robberies.'
+      : p?.status === 'complete' ? 'Trophy progress already meets the requirement.'
+      : p?.status === 'unavailable' ? (key === 'cunningStunts' ? 'Discover more stunt jumps and base jumps to use this preparation.'
+        : 'No verified final action is available in this save.')
+      : p?.status === 'inconsistent' || !p ? 'The save data for this preparation could not be verified.' : '';
+    const action = p?.last ? `<span class="help">${meta.action}</span>
+      <span class="help" data-no-i18n>${esc(p.last.name)}${p.last.detail ? ` · ${esc(p.last.detail)}` : ''}</span>` : '';
+    const current = p?.current == null ? '—' : `${p.current}/${p.total}`;
+    const after = ready ? `${p.total - 1}/${p.total}` : current;
+    const control = picked ? `<button class="btn small" data-act="preparation-undo" data-id="${key}">Undo</button>`
+      : `<button class="btn small" data-act="preparation-add" data-id="${key}" ${ready ? '' : 'disabled'}>Prepare trophy</button>`;
+    return `<div class="field"><div class="name">${meta.label}
+      <span class="help">Current progress</span><span class="help" data-no-i18n>${current}</span>
+      <span class="help">Progress after preparation</span><span class="help" data-no-i18n>${after}</span>
+      ${action}${info ? `<span class="help">${esc(info)}</span>` : ''}</div>
+      <div class="inputs">${picked && ready ? '<span class="note">Save edits to apply it.</span>' : ''} ${control}</div></div>`;
   }
 
   // activities, hoops and the vehicle compendium
@@ -4086,7 +4131,7 @@
     const veh = `<div class="group"><div class="section-head"><h3>Vehicle compendium</h3><p>BASE MODEL VEHICLES on the 100% checklist: ${v.checklist.value} of ${v.checklist.of}. Adds the vehicles still needed to the compendium, cars, bikes, boats and aircraft, each counted on its own page. “Discover all” also adds the emergency, military, truck, industrial and off-road vehicles, each counted on its own page as an all-cars-discovered save counts them. Transport vehicles, Ultimate Edition vehicles and the unique standout presets aren’t added.</p></div>
       <div class="fields"><div class="field vfield"><div class="name">Discover ${v.min ? v.min.adds : v.needed} more vehicles<span class="help">Reaches ${v.min ? v.min.reaches : v.checklist.value + v.needed} of ${v.checklist.of}, from ${v.candidates} candidates.</span></div>
         <div class="inputs">${d.vehicles ? `<span class="note">Will be discovered. Save edits to apply it.</span> <button class="btn small" data-act="comp-undo" data-feature="vehicles">Undo</button>` : `<button class="btn small" data-act="comp-add" data-feature="vehicles" data-value="min" ${!v.needed || !(v.min ? v.min.adds : v.candidates) ? 'disabled' : ''}>${!v.needed ? 'Done' : !(v.min ? v.min.adds : v.candidates) ? 'No candidates left' : 'Discover'}</button> <button class="btn small" data-act="comp-add" data-feature="vehicles" data-value="all" ${!(v.all && v.all.adds) ? 'disabled' : ''}>${v.all && v.all.adds ? 'Discover all' : 'All discovered'}</button>`}</div>
-        ${v.needed ? vehicleStrip(v) : ''}</div></div></div>`;
+        ${v.needed ? vehicleStrip(v) : ''}</div>${preparationOption(s, 'whipItGood')}</div></div>`;
     return acts + hoopBox + veh;
   }
 
@@ -4132,7 +4177,7 @@
       return `<div class="group"><div class="section-head"><h3>${title}</h3>${open.length > 1 ? `<button class="btn small" data-act="comp-line" data-feature="${feat}" data-value="all">Complete all</button>` : ''}<p>${intro}</p></div>
         <div class="fields">${lines.map(l => `<div class="field"><div class="name">${esc(l.label.charAt(0) + l.label.slice(1).toLowerCase())}<span class="help">${fmtv(l)}${l.missing ? `, $${nf.format(l.missing)} to go` : ''}.</span></div>
           <div class="inputs">${chosen.has(l.key) ? `<span class="note">Will be completed. Save edits to apply it.</span> <button class="btn small" data-act="comp-line-undo" data-feature="${feat}" data-value="${l.key}">Undo</button>`
-            : `<button class="btn small" data-act="comp-line" data-feature="${feat}" data-value="${l.key}" ${l.done ? 'disabled' : ''}>${l.done ? 'Done' : 'Complete'}</button>`}</div></div>`).join('')}</div></div>`;
+            : `<button class="btn small" data-act="comp-line" data-feature="${feat}" data-value="${l.key}" ${l.done ? 'disabled' : ''}>${l.done ? 'Done' : 'Complete'}</button>`}</div></div>`).join('')}${feat === 'robberies' ? preparationOption(s, 'maximumWithdrawal') : ''}</div></div>`;
     };
     return part('robberies', 'Robberies', `Marks robbery locations fully hit the way the game records it, with the per-type counters and the checklist rows. No cash, goods or robbery counts are added. ${nf.format(C.robberies.vaultBanks?.length ?? 5)} of the ${nf.format(C.robberies.lines.find(l => l.key === 'vaults')?.of ?? 8)} banks with a vault are known, one a small bank (Fleeca - Tequesta). Those and the other large banks get their vault marked, ${nf.format(C.robberies.likelyVaults?.length ?? 13)} in all. Kiosks, delis and gun shops are shown but not marked.`, C.robberies.lines)
       + part('fencing', 'Fencing', 'Records one sale per unfinished line, worth exactly what’s missing, to the fence the game uses most for it, as Lucia. The earnings totals that a real sale raises go up with it.', C.fencing.lines);
@@ -4601,8 +4646,10 @@
     const notBlock = `<div class="section-head"><h2>Trophies you can’t set here</h2></div>${groups}`;
     return `<div class="section-head"><h2>Trophies</h2><p>Every GTA VI story trophy, and the save progress behind it.</p></div>
       ${notice}<div class="group"><div class="section-head"><h2>Prepare trophies</h2>
-      <p>The Shootist is the only supported preparation.</p></div>
-      <div class="fields">${shootistOption(s, true)}</div></div>${setBlock}${awardsBlock}${notBlock}`;
+      <button class="btn small" data-act="preparation-all" ${Object.keys(PREPARATIONS).some(key => canPrepare(s.file, key))
+        || (shootistLine(s.file)?.preparation?.status === 'ready' && !shootistConflict(draftOf(s.file))) ? '' : 'disabled'}>🇦🇲 Prepare all trophies</button>
+      <p>Prepare every trophy with a verified action available in this save.</p></div>
+      <div class="fields">${shootistOption(s)}${Object.keys(PREPARATIONS).map(key => preparationOption(s, key)).join('')}</div></div>${setBlock}${awardsBlock}${notBlock}`;
   }
 
   // ---- after the edit view renders: load what it needs
@@ -5393,6 +5440,8 @@
       cp.robberies && {label: 'Robberies: ' + cp.robberies.lines.join(', '), value: '', newValue: 'fully hit'},
       cp.fencing && {label: 'Fencing: ' + cp.fencing.lines.join(', '), value: '', newValue: 'completed'},
       cp.activities2 && {label: 'Activities: ' + cp.activities2.lines.map(k => k === 'vc' ? "Hit 'n' Run VC" : k).join(', ') + (cp.activities2.courses ? ` (${cp.activities2.courses.length} shooting-range courses)` : ''), value: '', newValue: 'completed'},
+      ...Object.entries(cp.trophyPreparation || {}).map(([key, choice]) => ({label: T(PREPARATIONS[key].label),
+        value: choice.current, newValue: trophyPlan(s.file, key) ? trophyPlan(s.file, key).total - 1 : ''})),
       cp.shootist && {label: T(SHOOTIST_LABEL), value: cp.shootist.current, newValue: 41},
       cp.hoops && {label: 'Basketball hoops: all', value: '', newValue: 'scored'},
       cp.vehicles && {label: cp.vehicles.count === 'all' ? 'Vehicle compendium: every vehicle' : 'Vehicle compendium: up to 200 base models', value: '', newValue: 'discovered'},
@@ -5748,10 +5797,22 @@
     if (a === 'pick-all') { pickEverything(S.slot, !!S.compExp[S.slot]); return; }
     if (a === 'pick-none') { clearPicks(S.slot); return; }
     if (a === 'shootist-add' || a === 'shootist-undo') {
-      const file = S.slot, d = draftOf(file), l = shootistLine(file);
-      if (a === 'shootist-undo') delete d.completion.shootist;
-      else if (l?.preparation?.status === 'ready' && !shootistConflict(d))
-        d.completion.shootist = {course: l.preparation.course, current: l.counter};
+      const file = S.slot;
+      if (a === 'shootist-undo') delete draftOf(file).completion.shootist;
+      else stageShootist(file);
+      S.mainKey = ''; renderMain(); renderPending(); renderCounts();
+      return;
+    }
+    if (a === 'preparation-add' || a === 'preparation-undo' || a === 'preparation-all') {
+      const file = S.slot, d = draftOf(file), key = b.dataset.id;
+      if (a === 'preparation-all') {
+        stageShootist(file);
+        for (const id of Object.keys(PREPARATIONS)) stagePreparation(file, id);
+      } else if (a === 'preparation-add' && PREPARATIONS[key]) stagePreparation(file, key);
+      else if (a === 'preparation-undo' && d.completion.trophyPreparation) {
+        delete d.completion.trophyPreparation[key];
+        if (!Object.keys(d.completion.trophyPreparation).length) delete d.completion.trophyPreparation;
+      }
       S.mainKey = ''; renderMain(); renderPending(); renderCounts();
       return;
     }

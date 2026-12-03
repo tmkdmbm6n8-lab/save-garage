@@ -312,7 +312,7 @@ def read(b):
                       'Only the eight menu categories are completed here; the cheat trackers are completed on their own (apply_cheats), and the profile awards and goals are read-only.']}
 
 
-def apply(b, choice):
+def apply(b, choice, *, preserve_awards=False):
     """choice: {'challenges': [hex ids]} or {'categories': ['combat', ...] | 'all'} -> (new bytes, log)."""
     choice = choice or {}
     s = fl.Save(b)
@@ -359,7 +359,7 @@ def apply(b, choice):
         edits.append((r['param'][0], r['param'][1], EMPTY_PARAM))
         log.append({'what': 'challenge', 'id': fl.hexid(r['id']), 'category': CATEGORY_OF[r['set']][0], 'n': r['index'] + 1, 'title': _label(r)})
     for r in recs:
-        if r['done'] or r['id'] in done_ids:
+        if r['done'] or r['id'] in done_ids or (preserve_awards and r['set'] == AWARD_SET):
             continue
         for a, z, (bb, ii, oo) in _scores(t, *r['param']):
             if bb != B_COUNTER or oo != STORY or ii not in new_counter:
