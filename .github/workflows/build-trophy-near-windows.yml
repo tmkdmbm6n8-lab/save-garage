@@ -1,0 +1,47 @@
+name: Build Save Garage with One Left
+on:
+  push:
+    branches:
+      - feat/trophies-one-left-windows
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Windows EXE (experimental)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout modified Save Garage
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+      - name: Verify Python and JavaScript syntax
+        run: |
+          python -m compileall -q engine
+          node --check ui/app.js
+      - name: Run existing trophy tests
+        run: python -m unittest discover -s tests -p test_trophies.py -v
+      - name: Build Windows desktop application
+        shell: cmd
+        run: call scripts\build_windows.bat
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "build_out/dist/SaveGarage/SaveGarage.exe")) {
+            throw "Expected SaveGarage.exe was not built"
+          }
+      - name: Upload Windows app (ZIP of EXE and dependencies)
+        uses: actions/upload-artifact@v4
+        with:
+          name: SaveGarage-OneLeft-Windows
+          path: build_out/dist/SaveGarage/
+          if-no-files-found: error
+          retention-days: 7
